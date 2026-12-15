@@ -20,7 +20,7 @@ This version is **standalone (no Ace3)** and is written to be **safe with Retail
 
 ## Compatibility
 
-* Target: **WoW Retail 12.1.7 (Interface 120107)**. Live-client validation is pending.
+* Maintainer-tested on WoW Retail 12.0.0–12.2.0 (including the 12.2.0 PTR). Later 12.x patches are expected to work if the relevant APIs remain compatible, but are not yet verified.
 * Uses modern Retail aura and specialization APIs.
 * Skips unsheathing when aura information is secret or unreadable.
 

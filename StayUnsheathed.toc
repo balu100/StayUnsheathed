@@ -1,8 +1,8 @@
-## Interface: 120107
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200
 ## Title: |cFFFF7D0AStayUnsheathed|r 
 ## Notes: We keep your sword out for everyone to see.
 ## Author: Zordiak Darkspear-US
-## Version: 3.1.0
+## Version: 3.1.1
 ## SavedVariablesPerCharacter: StayUnsheathedDB
 
 StayUnsheathed.lua
