@@ -15,7 +15,7 @@ jobs:
         with:
           name: StayUnsheathed-test-package
           path: StayUnsheathed.zip
-  release-preview:
+  release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -23,7 +23,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Publish v3.1.0 preview if not already released
+      - name: Publish or promote v3.1.0 stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -32,7 +32,10 @@ jobs:
             exit 0
           fi
           if gh release view v3.1.0 >/dev/null 2>&1; then
+            if [ "$(gh release view v3.1.0 --json isPrerelease --jq .isPrerelease)" = "true" ]; then
+              gh release edit v3.1.0 --prerelease=false --latest
+            fi
             exit 0
           fi
           git archive --format=zip --prefix=StayUnsheathed/ -o StayUnsheathed-v3.1.0.zip HEAD StayUnsheathed.toc StayUnsheathed.lua README.md CHANGELOG.md LICENSE
-          gh release create v3.1.0 StayUnsheathed-v3.1.0.zip --target "$GITHUB_SHA" --title "StayUnsheathed v3.1.0" --prerelease --notes "Modernize specialization API and migration, guard mounted and restricted aura states, and make sound muting opt-in. Lua syntax and mock regression tests passed; live Retail validation pending. Please report bugs through GitHub Issues."
+          gh release create v3.1.0 StayUnsheathed-v3.1.0.zip --target "$GITHUB_SHA" --title "StayUnsheathed v3.1.0" --latest --notes "Modernize specialization API and migration, guard mounted and restricted aura states, and make sound muting opt-in. Lua syntax and mock regression tests passed; live Retail validation pending. Please report bugs through GitHub Issues."
