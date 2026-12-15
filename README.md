@@ -9,7 +9,7 @@ This version is **standalone (no Ace3)** and is written to be **safe with Retail
 * Auto-unsheath when you are **currently sheathed** (never accidentally sheath).
 * Respects common restrictions:
 
-  * No unsheathing in **combat** (configurable in code).
+  * No unsheathing in **combat** or while mounted.
   * Avoids unsheathing while **in vehicle** / **pseudo-vehicle** auras (e.g., gliders).
   * Avoids unsheathing while **swimming and moving**.
   * Optional behavior in **resting areas (cities)**.
@@ -20,9 +20,9 @@ This version is **standalone (no Ace3)** and is written to be **safe with Retail
 
 ## Compatibility
 
-* Target: **WoW Retail (12.x)**.
-* Uses `C_UnitAuras.GetAuraDataByIndex` when available; falls back to `UnitAura` for older clients.
-* Handles “secret” aura fields safely via `pcall()`.
+* Target: **WoW Retail 12.1.7 (Interface 120107)**. Live-client validation is pending.
+* Uses modern Retail aura and specialization APIs.
+* Skips unsheathing when aura information is secret or unreadable.
 
 ## Installation
 
@@ -42,6 +42,7 @@ This version is **standalone (no Ace3)** and is written to be **safe with Retail
 * `/su enable` / `/su disable` / `/su toggle`
 * `/su togglespec` — enable/disable per current spec
 * `/su togglecity` — allow/deny in resting areas
+* `/su togglemute` — opt in to muting the four sheath sound files while enabled
 * `/su setchecktimer X` — set ticker interval (seconds, minimum 1)
 
 ## How it works
@@ -53,7 +54,7 @@ This version is **standalone (no Ace3)** and is written to be **safe with Retail
 ### Pseudo-vehicle detection
 
 Some glider/vehicle-like effects are detected via a list of known spell IDs.
-Retail can mark aura fields as **“secret”**; this addon protects lookups with `pcall()` to prevent errors.
+Retail can mark aura fields as **“secret”**. The addon uses `issecretvalue()` and guarded calls, and skips unsheathing if it cannot establish that the aura is safe. The list is not exhaustive.
 
 ## Configuration
 
@@ -61,8 +62,9 @@ Most settings are available via slash commands and stored in per-character Saved
 
 * `EnabledState` (bool)
 * `CityUnsheathed` (bool)
+* `MuteSheathSounds` (bool, default false; muting affects the client's sound files globally while enabled)
 * `SheathStateCheckTimerInSeconds` (number)
-* `Specs[]` (per-spec enable flags)
+* `Specs[]` (per-spec enable flags, preserved by specialization ID after migration)
 
 SavedVariables live in `WTF/Account/<AccountName>/<Realm>/<Character>/SavedVariables/`.
 

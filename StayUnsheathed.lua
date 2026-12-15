@@ -11,6 +11,7 @@ local DEFAULTS = {
   EnabledState = true,
   Specs = {},
   CityUnsheathed = true,
+  MuteSheathSounds = false,
   SheathStateCheckTimerInSeconds = 2,
 }
 
@@ -49,42 +50,32 @@ end
 -- -----------------------------
 local function initSpecsIfNeeded()
   if type(db.Specs) ~= "table" then db.Specs = {} end
-
-  local n = GetNumSpecializations(false, false) or 0
+  local _, _, classID = UnitClass("player")
+  local n = C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
   if n <= 0 then return end
-
-  -- rebuild if empty or wrong size
-  if #db.Specs ~= n then
-    for i = 1, #db.Specs do db.Specs[i] = nil end
-    for i = 1, n do
-      local _, name, _, icon = GetSpecializationInfo(i)
-      db.Specs[i] = {
-        specName = name or ("Spec " .. i),
-        specNumber = i,
-        iconPath = icon,
-        specEnabled = true,
-      }
-    end
-    return
+  local old, byID, rebuilt = db.Specs, {}, {}
+  for _, spec in pairs(old) do
+    if type(spec) == "table" and spec.specID then byID[spec.specID] = spec end
   end
-
-  -- ensure fields exist
   for i = 1, n do
-    local spec = db.Specs[i]
-    if type(spec) ~= "table" then
-      spec = {}
-      db.Specs[i] = spec
+    local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(i)
+    local previous = byID[id]
+    if not previous and type(old[i]) == "table" and not old[i].specID then
+      previous = old[i]
     end
-    local _, name, _, icon = GetSpecializationInfo(i)
-    spec.specName = spec.specName or name or ("Spec " .. i)
-    spec.specNumber = spec.specNumber or i
-    spec.iconPath = spec.iconPath or icon
-    if spec.specEnabled == nil then spec.specEnabled = true end
+    rebuilt[i] = {
+      specID = id,
+      specName = name or ("Spec " .. i),
+      specNumber = i,
+      iconPath = icon,
+      specEnabled = not previous or previous.specEnabled ~= false,
+    }
   end
+  db.Specs = rebuilt
 end
 
 local function currentSpecIndex()
-  local idx = GetSpecialization()
+  local idx = C_SpecializationInfo.GetSpecialization()
   if not idx or idx < 1 then return nil end
   return idx
 end
@@ -166,40 +157,19 @@ local PSEUDO_VEHICLES = {
 }
 
 local function inPseudoVehicle()
-  -- Prefer C_UnitAuras (Retail), fallback to UnitAura if needed
-  if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
-    local i = 1
-    while true do
-      local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
-      if not aura then break end
-
-      -- keep spellId read + table index inside pcall (spellId can be "secret")
-      local ok, isPseudo = pcall(function()
-        local sid = aura.spellId
-        return sid and PSEUDO_VEHICLES[sid] == true
-      end)
-
-      if ok and isPseudo then
-        return true
-      end
-
-      i = i + 1
-    end
-    return false
-  end
-
-  -- Fallback path (older clients)
-  local i = 1
-  while true do
-    local name, _, _, _, _, _, _, _, _, spellId = UnitAura("player", i, "HELPFUL")
-    if not name then break end
-    local ok, isPseudo = pcall(function()
-      return spellId and PSEUDO_VEHICLES[spellId] == true
+  -- Unknown/restricted aura data is not evidence that the player is safe to unsheath.
+  for i = 1, 255 do
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or (issecretvalue and issecretvalue(aura)) then return true end
+    if not aura then return false end
+    local readable, result = pcall(function()
+      local sid = aura.spellId
+      if (issecretvalue and issecretvalue(sid)) or type(sid) ~= "number" then return true end
+      return PSEUDO_VEHICLES[sid] == true
     end)
-    if ok and isPseudo then return true end
-    i = i + 1
+    if not readable or result then return true end
   end
-  return false
+  return true
 end
 
 -- -----------------------------
@@ -210,21 +180,34 @@ local function sheathConditionsAreMet()
     and isSpecEnabled()
     and isCityEnabled()
     and not InCombatLockdown()
+    and not IsMounted()
     and not inVehicle()
     and not inPseudoVehicle()
     and not isSwimmingMoving()
 end
 
 local function tryUnsheath()
+  if not stayUnsheathedIsEnabled() then return end
   if not isSheathed() then return end
   if not sheathConditionsAreMet() then return end
-  ToggleSheath()
+  -- A final state check avoids toggling an already drawn weapon.
+  if isSheathed() then ToggleSheath() end
 end
 
 -- -----------------------------
 -- Timers (C_Timer)
 -- -----------------------------
 local ticker
+local mutedByAddon = false
+local soundIDs = {567473, 567498, 567456, 567430}
+local function updateSoundMute()
+  local shouldMute = stayUnsheathedIsEnabled() and db.MuteSheathSounds == true
+  if shouldMute == mutedByAddon then return end
+  for _, id in ipairs(soundIDs) do
+    if shouldMute then MuteSoundFile(id) else UnmuteSoundFile(id) end
+  end
+  mutedByAddon = shouldMute
+end
 local function stopTicker()
   if ticker then
     ticker:Cancel()
@@ -236,7 +219,8 @@ local function startTicker()
   stopTicker()
 
   local interval = tonumber(db.SheathStateCheckTimerInSeconds) or 2
-  if interval < 1 then interval = 1; db.SheathStateCheckTimerInSeconds = 1 end
+  if interval ~= interval or interval == math.huge or interval < 1 then interval = 2 end
+  db.SheathStateCheckTimerInSeconds = interval
 
   ticker = C_Timer.NewTicker(interval, function()
     tryUnsheath()
@@ -279,6 +263,7 @@ local function printOptionMenu()
   print("/su toggle (Toggles the addon)")
   print("/su togglespec (Disables/Enables unsheathing in your current spec)")
   print("/su togglecity or /su togglecities (Toggles staying unsheathed in cities)")
+  print("/su togglemute (Toggles optional sheath sound muting)")
   print("/su setchecktimer X (Checks every X seconds; minimum 1)")
   print("---------------------------------------------")
 end
@@ -298,11 +283,13 @@ local function printStatus()
   end
 
   print("You are staying " .. sheathStateToString(db.CityUnsheathed == true) .. " in cities.")
+  print("Sheath sound muting: " .. booleanToString(db.MuteSheathSounds == true))
   print("Checking sheath state every " .. tostring(db.SheathStateCheckTimerInSeconds) .. " seconds.")
 end
 
 local function toggleEnable()
   db.EnabledState = not stayUnsheathedIsEnabled()
+  updateSoundMute()
   if stayUnsheathedIsEnabled() then
     startTicker()
     tryUnsheath()
@@ -314,6 +301,7 @@ end
 
 local function enableStayUnsheathed()
   db.EnabledState = true
+  updateSoundMute()
   startTicker()
   tryUnsheath()
   print("StayUnsheathed is now " .. booleanToString(true) .. ".")
@@ -321,6 +309,7 @@ end
 
 local function disableStayUnsheathed()
   db.EnabledState = false
+  updateSoundMute()
   stopTicker()
   print("StayUnsheathed is now " .. booleanToString(false) .. ".")
 end
@@ -346,7 +335,7 @@ local function setCheckTimer(arg)
   local newWaitTime = tonumber(arg)
   local minimumWaitTime = 1
 
-  if not newWaitTime then
+  if not newWaitTime or newWaitTime ~= newWaitTime or newWaitTime == math.huge then
     print("Usage: /su setchecktimer X (X must be a number >= 1)")
     return
   end
@@ -384,6 +373,10 @@ local function handleSlash(msg)
     toggleSpec()
   elseif cmd == "togglecity" or cmd == "togglecities" then
     toggleCity()
+  elseif cmd == "togglemute" then
+    db.MuteSheathSounds = not db.MuteSheathSounds
+    updateSoundMute()
+    print("Sheath sound muting: " .. booleanToString(db.MuteSheathSounds))
   elseif cmd == "info" or cmd == "status" then
     printStatus()
   elseif cmd == "setchecktimer" then
@@ -403,6 +396,7 @@ SlashCmdList["STAYUNSHEATHED"] = handleSlash
 local EVENTS = {
   "ADDON_LOADED",
   "PLAYER_LOGIN",
+  "PLAYER_SPECIALIZATION_CHANGED",
   "PLAYER_REGEN_ENABLED",
   "LOOT_CLOSED",
   "AUCTION_HOUSE_CLOSED",
@@ -432,10 +426,7 @@ SU:SetScript("OnEvent", function(_, event, a1)
   if event == "PLAYER_LOGIN" then
     initSpecsIfNeeded()
 
-    -- mute sheath/unsheath sounds (as in your current code):contentReference[oaicite:1]{index=1}
-    for _, soundID in ipairs({ 567473, 567498, 567456, 567430 }) do
-      MuteSoundFile(soundID)
-    end
+    updateSoundMute()
 
     alreadyUnsheathedAfterDismount = false
 
@@ -443,6 +434,11 @@ SU:SetScript("OnEvent", function(_, event, a1)
       startTicker()
       tryUnsheath()
     end
+    return
+  end
+
+  if event == "PLAYER_SPECIALIZATION_CHANGED" then
+    if a1 == "player" then initSpecsIfNeeded(); tryUnsheath() end
     return
   end
 
