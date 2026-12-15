@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0 (unreleased)
+## 3.1.0 (preview)
 
 - Target Retail 12.1.7; modern specialization APIs.
 - Preserve specialization preferences when the available specialization list changes.
