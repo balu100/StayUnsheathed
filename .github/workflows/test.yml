@@ -10,3 +10,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lua5.1
       - run: find . -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
       - run: lua5.1 tests/state.lua
+      - run: git archive --format=zip --prefix=StayUnsheathed/ -o StayUnsheathed.zip HEAD StayUnsheathed.toc StayUnsheathed.lua README.md CHANGELOG.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StayUnsheathed-test-package
+          path: StayUnsheathed.zip

@@ -92,3 +92,7 @@ After this, behavior relies on the ticker + major events only.
 
 * Single-file addon logic in `StayUnsheathed.lua`.
 * No framework dependencies.
+
+## Credits and license
+
+Original StayUnsheathed by Zordiak (david2278, Darkspear-US), [original project](https://www.curseforge.com/wow/addons/stay-sheathed), licensed under GPL version 3. This standalone continuation retains the GPL-3.0 license; see LICENSE. Changes are listed in CHANGELOG.md. The optional sound muting affects the four client sound files globally; unmuting may also affect another addon that muted the same files.
