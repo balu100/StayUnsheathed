@@ -15,7 +15,7 @@ local DEFAULTS = {
   SheathStateCheckTimerInSeconds = 2,
 }
 
-local db -- points at either StayUnsheathedDB.char (old AceDB) or StayUnsheathedDB (new)
+local db -- active character settings (standalone or legacy)
 
 local function deepCopy(tbl)
   local out = {}
@@ -36,29 +36,52 @@ local function applyDefaults(target, defaults)
 end
 
 local function initDB()
-  StayUnsheathedDB = StayUnsheathedDB or {}
-
-  -- If you previously used AceDB, it stored values in StayUnsheathedDB.char
-  db = StayUnsheathedDB.char or StayUnsheathedDB
+  if type(StayUnsheathedDB) ~= "table" then StayUnsheathedDB = {} end
+  db = StayUnsheathedDB
+  local char = db.char
+  if type(char) == "table" then
+    db = char
+    -- Earlier standalone versions wrote settings directly into char; keep
+    -- them authoritative even if older AceDB character entries also exist.
+    local flat = false
+    for field in pairs(DEFAULTS) do
+      if char[field] ~= nil then flat = true; break end
+    end
+    if not flat then
+      local getName = UnitNameUnmodified or UnitName
+      local name = getName and getName("player")
+      local realm = GetRealmName and GetRealmName()
+      -- During early loading, wait for login rather than accidentally
+      -- writing flat defaults which would shadow the saved character entry.
+      if not name or name == "" or not realm or realm == "" then db = nil; return end
+      local key = name .. " - " .. realm
+      if type(char[key]) ~= "table" then char[key] = {} end
+      db = char[key]
+    end
+  end
   applyDefaults(db, DEFAULTS)
-
-  -- keep old structure intact; no flattening needed
 end
 
 -- -----------------------------
 -- Specs
 -- -----------------------------
+local specsPending = true
 local function initSpecsIfNeeded()
+  specsPending = true
   if type(db.Specs) ~= "table" then db.Specs = {} end
   local _, _, classID = UnitClass("player")
-  local n = C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
+  local n = classID and C_SpecializationInfo.GetNumSpecializationsForClassID(classID) or 0
   if n <= 0 then return end
-  local old, byID, rebuilt = db.Specs, {}, {}
+  local old, byID, rebuilt, seen = db.Specs, {}, {}, {}
   for _, spec in pairs(old) do
     if type(spec) == "table" and spec.specID then byID[spec.specID] = spec end
   end
   for i = 1, n do
     local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(i)
+    -- Retail can return a default ID (0). Do not commit partial snapshots
+    -- or merge two specs onto a repeated ID; retry once data is available.
+    if type(id) ~= "number" or id <= 0 or seen[id] then return end
+    seen[id] = true
     local previous = byID[id]
     if not previous and type(old[i]) == "table" and not old[i].specID then
       previous = old[i]
@@ -72,6 +95,8 @@ local function initSpecsIfNeeded()
     }
   end
   db.Specs = rebuilt
+  specsPending = false
+  return true
 end
 
 local function currentSpecIndex()
@@ -81,9 +106,9 @@ local function currentSpecIndex()
 end
 
 local function isSpecEnabled()
-  if type(db.Specs) ~= "table" or #db.Specs == 0 then return true end
   local idx = currentSpecIndex()
   if not idx then return true end
+  if specsPending and not initSpecsIfNeeded() then return false end
   local spec = db.Specs[idx]
   if type(spec) ~= "table" then return true end
   return spec.specEnabled ~= false
@@ -315,7 +340,10 @@ local function disableStayUnsheathed()
 end
 
 local function toggleSpec()
-  initSpecsIfNeeded()
+  if not initSpecsIfNeeded() then
+    print("Specialization information is not available yet.")
+    return
+  end
   local idx = currentSpecIndex()
   if not idx or type(db.Specs) ~= "table" or type(db.Specs[idx]) ~= "table" then
     print("No specialization detected yet.")
@@ -350,6 +378,7 @@ local function setCheckTimer(arg)
 end
 
 local function handleSlash(msg)
+  if not db then print("Character settings are not available yet."); return end
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 
   if msg == "" then
@@ -421,6 +450,7 @@ SU:SetScript("OnEvent", function(_, event, a1)
     return
   end
 
+  if not db and event == "PLAYER_LOGIN" then initDB() end
   if not db then return end
 
   if event == "PLAYER_LOGIN" then
