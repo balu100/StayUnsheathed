@@ -68,6 +68,8 @@ Most settings are available via slash commands and stored in per-character Saved
 
 SavedVariables live in `WTF/Account/<AccountName>/<Realm>/<Character>/SavedVariables/`.
 
+On upgrade from AceDB the addon reads the current character's `Name - Realm` entry. If an earlier standalone build already saved settings directly in `char`, those take priority: old defaults cannot reliably be distinguished from settings you changed yourself. Already overwritten preferences are not automatically restored.
+
 ## Performance notes
 
 * Uses `UNIT_AURA` (player-only) to react quickly to aura/state changes.
